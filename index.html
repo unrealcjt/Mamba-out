@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>直升机坠毁模拟 - Three.js</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d1620;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      color: #ffffff;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 左上角状态信息面板 */
+    .hud-panel {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      z-index: 10;
+      min-width: 240px;
+      padding: 14px 18px;
+      background: rgba(12, 18, 28, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .hud-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+      color: #f3f7fc;
+    }
+
+    .hud-stage-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: #cbd5e1;
+      margin-bottom: 8px;
+    }
+
+    .stage-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.2);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      transition: all 0.2s ease;
+    }
+
+    .stage-badge.warning {
+      background: rgba(239, 68, 68, 0.28);
+      color: #ff6b6b;
+      border-color: rgba(239, 68, 68, 0.7);
+      animation: blinkWarning 0.55s ease-in-out infinite alternate;
+    }
+
+    .stage-badge.danger {
+      background: rgba(249, 115, 22, 0.28);
+      color: #fdba74;
+      border-color: rgba(249, 115, 22, 0.65);
+    }
+
+    .hud-telemetry {
+      display: flex;
+      gap: 14px;
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hud-hint {
+      font-size: 12px;
+      color: rgba(226, 232, 240, 0.72);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 8px;
+    }
+
+    @keyframes blinkWarning {
+      from {
+        opacity: 1;
+        box-shadow: 0 0 12px rgba(239, 68, 68, 0.65);
+      }
+      to {
+        opacity: 0.45;
+        box-shadow: 0 0 2px rgba(239, 68, 68, 0.15);
+      }
+    }
+
+    /* 底部控制栏 */
+    .control-bar {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: rgba(12, 18, 28, 0.74);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 8px 16px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.12s ease, border-color 0.18s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.97);
+    }
+
+    .ctrl-btn.active {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: rgba(56, 189, 248, 0.75);
+      color: #bae6fd;
+    }
+
+    .ctrl-btn.replay-highlight {
+      background: rgba(239, 68, 68, 0.85);
+      border-color: rgba(252, 165, 165, 0.9);
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
+    }
+
+    .ctrl-btn.replay-highlight:hover {
+      background: rgba(220, 38, 38, 0.95);
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- 左上角状态与操作提示 -->
+  <div class="hud-panel">
+    <div class="hud-title">直升机坠毁模拟</div>
+    <div class="hud-stage-row">
+      <span>当前阶段：</span>
+      <span id="stage-text" class="stage-badge">启动旋翼</span>
+    </div>
+    <div class="hud-telemetry">
+      <span id="alt-text">高度: 0.0 m</span>
+      <span id="rpm-text">旋翼: 0%</span>
+    </div>
+    <div class="hud-hint">鼠标拖动旋转视角，滚轮缩放</div>
+  </div>
+
+  <!-- 底部控制按钮 -->
+  <div class="control-bar">
+    <button id="btn-replay" class="ctrl-btn" type="button">重新播放</button>
+    <button id="btn-pause" class="ctrl-btn" type="button">暂停</button>
+    <button id="btn-slowmo" class="ctrl-btn" type="button">慢动作: 关</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ==================== 全局状态与配置 ====================
+    const container = document.getElementById('canvas-container');
+    const stageTextEl = document.getElementById('stage-text');
+    const altTextEl = document.getElementById('alt-text');
+    const rpmTextEl = document.getElementById('rpm-text');
+    const btnReplay = document.getElementById('btn-replay');
+    const btnPause = document.getElementById('btn-pause');
+    const btnSlowMo = document.getElementById('btn-slowmo');
+
+    const STAGE_LABELS = {
+      idle: { text: '启动旋翼', cls: '' },
+      takeoff: { text: '起飞', cls: '' },
+      hover: { text: '悬停', cls: '' },
+      malfunction: { text: '⚠ 尾桨故障！', cls: 'warning' },
+      falling: { text: '失控坠落', cls: 'danger' },
+      aftermath: { text: '爆炸', cls: 'danger' }
+    };
+
+    let scene, camera, renderer, controls;
+    let dynamicRoot; // 存放所有可重置的动态对象（直升机、粒子、碎片、冲击波、灯光、焦痕）
+    let particleSystem;
+    let particleTexture;
+    let scorchTexture;
+    let helipadTexture;
+
+    let heli = null; // 当前直升机对象集合
+    let simState = 'idle'; // 'idle' | 'takeoff' | 'hover' | 'malfunction' | 'falling' | 'aftermath'
+    let stateTime = 0;
+
+    // 物理与运动参数
+    let rotorSpeed = 0;
+    let tailRotorSpeed = 0;
+    let yawSpeed = 0;
+    let vy = 0;
+    let vx = 0;
+    let vz = 0;
+    let tiltX = 0;
+    let tiltZ = 0;
+    let tailRotorDetached = false;
+    let crashPoint = new THREE.Vector3();
+    let smokeEmitTimer = 0;
+    let fireEmitTimer = 0;
+    let aftermathTime = 0;
+
+    // 动态特效列表
+    const debrisList = [];
+    const fxList = []; // 发光火球、闪光点光源、冲击波等
+
+    // 镜头跟随与震动状态
+    let isUserDragging = false;
+    let cameraShake = 0;
+    const prevShakeOffset = new THREE.Vector3();
+    const followTarget = new THREE.Vector3(0, 1.5, 0);
+
+    // 播放控制
+    let isPaused = false;
+    let isSlowMo = false;
+    const clock = new THREE.Clock();
+
+    // ==================== 纹理生成工具 ====================
+    // 创建复用的径向渐变圆形粒子贴图（白 -> 透明）
+    function createParticleTexture() {
+      const size = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createRadialGradient(
+        size / 2, size / 2, 0,
+        size / 2, size / 2, size / 2
+      );
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+      grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.78)');
+      grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.25)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // 创建起降坪 "H" 标记贴图
+    function createHelipadTexture() {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      // 停机坪混凝土底色
+      ctx.fillStyle = '#5a6068';
+      ctx.fillRect(0, 0, size, size);
+
+      // 细微噪点增加质感
+      for (let i = 0; i < 3500; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const shade = 75 + Math.floor(Math.random() * 35);
+        ctx.fillStyle = `rgba(${shade}, ${shade + 2}, ${shade + 5}, 0.25)`;
+        ctx.fillRect(x, y, 3, 3);
+      }
+
+      // 外圈黄色警示环
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size * 0.43, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 内圈白色圆环
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, size * 0.36, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 中央白色 "H" 标志
+      ctx.fillStyle = '#f8fafc';
+      const barW = 36;
+      const barH = 190;
+      const gap = 110;
+      const cx = size / 2;
+      const cy = size / 2;
+      ctx.fillRect(cx - gap / 2 - barW / 2, cy - barH / 2, barW, barH);
+      ctx.fillRect(cx + gap / 2 - barW / 2, cy - barH / 2, barW, barH);
+      ctx.fillRect(cx - gap / 2, cy - 18, gap, 36);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // 创建地面焦痕贴图
+    function createScorchTexture() {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createRadialGradient(
+        size / 2, size / 2, size * 0.05,
+        size / 2, size / 2, size * 0.5
+      );
+      grad.addColorStop(0, 'rgba(10, 10, 10, 0.92)');
+      grad.addColorStop(0.45, 'rgba(22, 18, 15, 0.78)');
+      grad.addColorStop(0.75, 'rgba(35, 30, 26, 0.38)');
+      grad.addColorStop(1, 'rgba(35, 30, 26, 0.0)');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // ==================== 粒子系统 ====================
+    class ParticleSystem {
+      constructor(rootGroup, texture, maxParticles = 1500) {
+        this.rootGroup = rootGroup;
+        this.texture = texture;
+        this.maxParticles = maxParticles;
+        this.particles = [];
+      }
+
+      spawn(opts) {
+        // 超过数量上限时丢弃最旧的粒子并释放材质
+        while (this.particles.length >= this.maxParticles) {
+          const oldest = this.particles.shift();
+          this.rootGroup.remove(oldest.sprite);
+          oldest.material.dispose();
+        }
+
+        const startColor = new THREE.Color(opts.startColor ?? 0xffffff);
+        const endColor = new THREE.Color(opts.endColor ?? startColor);
+
+        const material = new THREE.SpriteMaterial({
+          map: this.texture,
+          color: startColor.clone(),
+          transparent: true,
+          opacity: opts.startOpacity ?? 1.0,
+          depthWrite: false,
+          blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending
+        });
+
+        const sprite = new THREE.Sprite(material);
+        sprite.position.copy(opts.position);
+        const startSize = opts.startSize ?? 1;
+        sprite.scale.set(startSize, startSize, 1);
+
+        this.rootGroup.add(sprite);
+
+        this.particles.push({
+          sprite,
+          material,
+          velocity: opts.velocity ? opts.velocity.clone() : new THREE.Vector3(),
+          age: 0,
+          life: opts.life ?? 1.0,
+          startSize,
+          endSize: opts.endSize ?? startSize,
+          startColor,
+          endColor,
+          startOpacity: opts.startOpacity ?? 1.0,
+          gravity: opts.gravity ?? 0,
+          drag: opts.drag ?? 0
+        });
+      }
+
+      // 发射深灰浓烟
+      emitSmoke(pos, intensity = 1) {
+        const count = Math.max(1, Math.round(intensity));
+        for (let i = 0; i < count; i++) {
+          const jitter = new THREE.Vector3(
+            (Math.random() - 0.5) * 0.9,
+            (Math.random() - 0.5) * 0.5,
+            (Math.random() - 0.5) * 0.9
+          );
+          const shade = 0.08 + Math.random() * 0.08;
+          const startCol = new THREE.Color(shade, shade, shade);
+          const endCol = new THREE.Color(0.22, 0.22, 0.22);
+
+          this.spawn({
+            position: pos.clone().add(jitter),
+            velocity: new THREE.Vector3(
+              (Math.random() - 0.5) * 2.2,
+              2.4 + Math.random() * 2.8,
+              (Math.random() - 0.5) * 2.2
+            ),
+            life: 2.0 + Math.random() * 2.0,
+            startSize: (1.0 + Math.random() * 0.5) * Math.min(1.6, 0.8 + intensity * 0.3),
+            endSize: (5.5 + Math.random() * 2.4) * Math.min(1.8, 0.8 + intensity * 0.35),
+            startColor: startCol,
+            endColor: endCol,
+            startOpacity: 0.78,
+            gravity: 0.6, // 轻微热浮力
+            drag: 0.45,
+            additive: false
+          });
+        }
+      }
+
+      // 发射火焰粒子（黄 -> 橙 -> 红，叠加混合）
+      emitFire(pos, scale = 1) {
+        const count = Math.max(1, Math.round(scale));
+        for (let i = 0; i < count; i++) {
+          const offset = new THREE.Vector3(
+            (Math.random() - 0.5) * 0.7 * scale,
+            (Math.random() - 0.5) * 0.45 * scale,
+            (Math.random() - 0.5) * 0.7 * scale
+          );
+          const midOrRed = Math.random() > 0.35 ? 0xff4500 : 0xcc1800;
+          this.spawn({
+            position: pos.clone().add(offset),
+            velocity: new THREE.Vector3(
+              (Math.random() - 0.5) * 2.2,
+              3.0 + Math.random() * 3.8,
+              (Math.random() - 0.5) * 2.2
+            ),
+            life: 0.35 + Math.random() * 0.55,
+            startSize: (1.45 + Math.random() * 0.75) * scale,
+            endSize: (0.45 + Math.random() * 0.5) * scale,
+            startColor: 0xffbb33,
+            endColor: midOrRed,
+            startOpacity: 0.96,
+            gravity: 2.2,
+            drag: 0.55,
+            additive: true
+          });
+        }
+      }
+
+      // 发射受重力影响的亮黄色火花
+      emitSparks(pos, n = 20) {
+        for (let i = 0; i < n; i++) {
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.random() * Math.PI;
+          const speed = 6 + Math.random() * 14;
+          const vel = new THREE.Vector3(
+            Math.sin(phi) * Math.cos(theta) * speed,
+            Math.abs(Math.cos(phi)) * speed * 0.9 + 2,
+            Math.sin(phi) * Math.sin(theta) * speed
+          );
+          this.spawn({
+            position: pos.clone(),
+            velocity: vel,
+            life: 0.35 + Math.random() * 0.55,
+            startSize: 0.32 + Math.random() * 0.28,
+            endSize: 0.05,
+            startColor: 0xffffbb,
+            endColor: 0xff6600,
+            startOpacity: 1.0,
+            gravity: -20,
+            drag: 0.25,
+            additive: true
+          });
+        }
+      }
+
+      update(dt) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const p = this.particles[i];
+          p.age += dt;
+          if (p.age >= p.life) {
+            this.rootGroup.remove(p.sprite);
+            p.material.dispose();
+            this.particles.splice(i, 1);
+            continue;
+          }
+
+          const t = p.age / p.life;
+
+          // 速度与位置更新
+          p.velocity.y += p.gravity * dt;
+          if (p.drag > 0) {
+            const damp = Math.max(0, 1 - p.drag * dt);
+            p.velocity.multiplyScalar(damp);
+          }
+          p.sprite.position.addScaledVector(p.velocity, dt);
+
+          // 防止火花掉入地下
+          if (p.sprite.position.y < 0.05) {
+            p.sprite.position.y = 0.05;
+            p.velocity.y *= -0.35;
+            p.velocity.x *= 0.7;
+            p.velocity.z *= 0.7;
+          }
+
+          // 尺寸、颜色与透明度插值
+          const size = THREE.MathUtils.lerp(p.startSize, p.endSize, t);
+          p.sprite.scale.set(size, size, 1);
+          p.material.color.copy(p.startColor).lerp(p.endColor, t);
+          p.material.opacity = p.startOpacity * (1 - t * t);
+        }
+      }
+
+      clear() {
+        for (const p of this.particles) {
+          this.rootGroup.remove(p.sprite);
+          p.material.dispose();
+        }
+        this.particles.length = 0;
+      }
+    }
+
+    // ==================== 场景初始化 ====================
+    function initScene() {
+      scene = new THREE.Scene();
+      const skyColor = new THREE.Color(0x9bd0f5);
+      scene.background = skyColor;
+      scene.fog = new THREE.Fog(skyColor, 80, 400);
+
+      camera = new THREE.PerspectiveCamera(
+        55,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        1000
+      );
+      camera.position.set(18, 9.5, 24);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      container.appendChild(renderer.domElement);
+
+      // 轨道控制器（支持用户随时拖动视角）
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.minDistance = 6;
+      controls.maxDistance = 150;
+      controls.target.copy(followTarget);
+
+      controls.addEventListener('start', () => {
+        isUserDragging = true;
+      });
+      controls.addEventListener('end', () => {
+        isUserDragging = false;
+      });
+
+      // 环境半球光与主太阳平行光
+      const hemiLight = new THREE.HemisphereLight(0xdff2ff, 0x456930, 0.85);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xfff5e4, 2.4);
+      dirLight.position.set(45, 75, 35);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 2048;
+      dirLight.shadow.mapSize.height = 2048;
+      dirLight.shadow.camera.near = 5;
+      dirLight.shadow.camera.far = 220;
+      const shadowRange = 60;
+      dirLight.shadow.camera.left = -shadowRange;
+      dirLight.shadow.camera.right = shadowRange;
+      dirLight.shadow.camera.top = shadowRange;
+      dirLight.shadow.camera.bottom = -shadowRange;
+      dirLight.shadow.bias = -0.0005;
+      scene.add(dirLight);
+
+      // 预生成复用贴图
+      particleTexture = createParticleTexture();
+      helipadTexture = createHelipadTexture();
+      scorchTexture = createScorchTexture();
+
+      // 构建静态地面与环境道具
+      createGround();
+
+      // 创建动态根节点用于便捷重置
+      dynamicRoot = new THREE.Group();
+      scene.add(dynamicRoot);
+
+      particleSystem = new ParticleSystem(dynamicRoot, particleTexture, 1500);
+
+      // 窗口缩放响应
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    // ==================== 地面与环境构建 ====================
+    function createGround() {
+      // 1000x1000 草地
+      const groundGeo = new THREE.PlaneGeometry(1000, 1000);
+      const groundMat = new THREE.MeshStandardMaterial({
+        color: 0x4a7d39,
+        roughness: 0.92,
+        metalness: 0.02
+      });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // 中央起降坪（顶面贴近 y=0.01，确保滑橇在 y=0 处平稳停靠）
+      const padGeo = new THREE.CylinderGeometry(7.5, 7.9, 0.1, 48);
+      const padSideMat = new THREE.MeshStandardMaterial({
+        color: 0x474d54,
+        roughness: 0.85,
+        metalness: 0.1
+      });
+      const padTopMat = new THREE.MeshStandardMaterial({
+        map: helipadTexture,
+        roughness: 0.82,
+        metalness: 0.08
+      });
+      const helipad = new THREE.Mesh(padGeo, [padSideMat, padTopMat, padSideMat]);
+      helipad.position.y = -0.04;
+      helipad.receiveShadow = true;
+      scene.add(helipad);
+
+      // 在距离中心 25 单位以外散布树木和石头
+      const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 2.4, 8);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.95 });
+      const crownGeo1 = new THREE.ConeGeometry(2.1, 4.2, 8);
+      const crownGeo2 = new THREE.ConeGeometry(1.5, 3.2, 8);
+      const crownMatA = new THREE.MeshStandardMaterial({ color: 0x2d5a27, roughness: 0.88 });
+      const crownMatB = new THREE.MeshStandardMaterial({ color: 0x386b2e, roughness: 0.88 });
+
+      const treeCount = 75;
+      for (let i = 0; i < treeCount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 26 + Math.random() * 145;
+        const x = Math.cos(angle) * radius;
+        const z = Math.sin(angle) * radius;
+        const scale = 0.8 + Math.random() * 0.95;
+
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 1.2;
+        trunk.castShadow = true;
+        trunk.receiveShadow = true;
+        tree.add(trunk);
+
+        const cMat = i % 2 === 0 ? crownMatA : crownMatB;
+        const c1 = new THREE.Mesh(crownGeo1, cMat);
+        c1.position.y = 3.8;
+        c1.castShadow = true;
+        c1.receiveShadow = true;
+        tree.add(c1);
+
+        const c2 = new THREE.Mesh(crownGeo2, cMat);
+        c2.position.y = 5.6;
+        c2.castShadow = true;
+        c2.receiveShadow = true;
+        tree.add(c2);
+
+        tree.position.set(x, 0, z);
+        tree.scale.setScalar(scale);
+        tree.rotation.y = Math.random() * Math.PI * 2;
+        scene.add(tree);
+      }
+
+      // 随机散布岩石
+      const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: 0x6f757c,
+        roughness: 0.9,
+        metalness: 0.05
+      });
+
+      const rockCount = 32;
+      for (let i = 0; i < rockCount; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 26 + Math.random() * 120;
+        const rock = new THREE.Mesh(rockGeo, rockMat);
+        const sx = 0.8 + Math.random() * 2.2;
+        const sy = 0.5 + Math.random() * 1.2;
+        const sz = 0.8 + Math.random() * 2.0;
+        rock.scale.set(sx, sy, sz);
+        rock.position.set(
+          Math.cos(angle) * radius,
+          sy * 0.45,
+          Math.sin(angle) * radius
+        );
+        rock.rotation.set(Math.random(), Math.random() * Math.PI, Math.random());
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        scene.add(rock);
+      }
+    }
+
+    // ==================== 直升机模型构建 ====================
+    function createHelicopter() {
+      const group = new THREE.Group();
+      group.rotation.order = 'YXZ';
+
+      const body = new THREE.Group();
+      body.rotation.order = 'YXZ';
+      group.add(body);
+
+      const parts = [];
+      const addPart = (mesh, parent = body) => {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        parent.add(mesh);
+        parts.push(mesh);
+        return mesh;
+      };
+
+      // 材质工厂：每个部件独立克隆材质，方便爆炸后单独变黑烧焦并统一 dispose
+      const makeMat = (opts) => new THREE.MeshStandardMaterial(opts);
+
+      const bodyColor = 0x3b593f;   // 军绿色机身
+      const accentColor = 0xe07a1f; // 醒目的橙色涂装条纹
+      const darkMetal = 0x262b30;   // 深灰金属件
+
+      // 1. 主机身（拉伸球体形成流线型机舱）
+      const fuselageGeo = new THREE.SphereGeometry(1.12, 24, 18);
+      const fuselageMat = makeMat({ color: bodyColor, roughness: 0.48, metalness: 0.25 });
+      const fuselage = new THREE.Mesh(fuselageGeo, fuselageMat);
+      fuselage.scale.set(1.05, 1.0, 2.25);
+      fuselage.position.set(0, 1.48, 0.15);
+      addPart(fuselage);
+
+      // 机身两侧橙色涂装条
+      const stripeGeo = new THREE.BoxGeometry(2.26, 0.18, 2.4);
+      const stripe = new THREE.Mesh(stripeGeo, makeMat({ color: accentColor, roughness: 0.4, metalness: 0.2 }));
+      stripe.position.set(0, 1.38, 0.05);
+      addPart(stripe);
+
+      // 2. 驾驶舱半透明挡风玻璃（位于机头前方）
+      const canopyGeo = new THREE.SphereGeometry(0.98, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.52);
+      const canopyMat = makeMat({
+        color: 0x3898e8,
+        transparent: true,
+        opacity: 0.52,
+        roughness: 0.12,
+        metalness: 0.82
+      });
+      const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+      canopy.rotation.x = Math.PI * 0.36;
+      canopy.scale.set(0.95, 1.28, 0.92);
+      canopy.position.set(0, 1.56, 1.32);
+      addPart(canopy);
+
+      // 3. 顶部发动机整流罩
+      const cowlingGeo = new THREE.BoxGeometry(1.1, 0.55, 2.1);
+      const cowling = new THREE.Mesh(cowlingGeo, makeMat({ color: bodyColor, roughness: 0.5, metalness: 0.3 }));
+      cowling.position.set(0, 2.48, -0.25);
+      addPart(cowling);
+
+      // 发动机排气管
+      const exhaustGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.65, 12);
+      const exhaustL = new THREE.Mesh(exhaustGeo, makeMat({ color: darkMetal, roughness: 0.5, metalness: 0.7 }));
+      exhaustL.rotation.x = Math.PI / 2;
+      exhaustL.position.set(-0.42, 2.52, -1.35);
+      addPart(exhaustL);
+
+      const exhaustR = new THREE.Mesh(exhaustGeo, makeMat({ color: darkMetal, roughness: 0.5, metalness: 0.7 }));
+      exhaustR.rotation.x = Math.PI / 2;
+      exhaustR.position.set(0.42, 2.52, -1.35);
+      addPart(exhaustR);
+
+      // 4. 尾梁与尾翼
+      const tailBoom = new THREE.Group();
+      tailBoom.position.set(0, 1.68, -2.0);
+      body.add(tailBoom);
+
+      const boomGeo = new THREE.CylinderGeometry(0.15, 0.34, 4.3, 14);
+      const boomMesh = new THREE.Mesh(boomGeo, makeMat({ color: bodyColor, roughness: 0.5, metalness: 0.25 }));
+      boomMesh.rotation.x = Math.PI / 2;
+      boomMesh.position.set(0, 0, -2.0);
+      addPart(boomMesh, tailBoom);
+
+      // 垂直尾翼
+      const vFinGeo = new THREE.BoxGeometry(0.12, 1.35, 0.78);
+      const vFin = new THREE.Mesh(vFinGeo, makeMat({ color: accentColor, roughness: 0.45, metalness: 0.2 }));
+      vFin.position.set(0, 0.45, -4.05);
+      vFin.rotation.x = -0.22;
+      addPart(vFin, tailBoom);
+
+      // 水平安定面
+      const hStabGeo = new THREE.BoxGeometry(1.75, 0.08, 0.45);
+      const hStab = new THREE.Mesh(hStabGeo, makeMat({ color: bodyColor, roughness: 0.5, metalness: 0.25 }));
+      hStab.position.set(0, -0.05, -3.55);
+      addPart(hStab, tailBoom);
+
+      // 5. 尾旋翼（放在尾梁末端侧面，绕 X 轴旋转）
+      const tailRotor = new THREE.Group();
+      tailRotor.position.set(0.2, 0.55, -4.15);
+      tailBoom.add(tailRotor);
+
+      const tailHub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.1, 0.1, 0.16, 12),
+        makeMat({ color: darkMetal, roughness: 0.4, metalness: 0.75 })
+      );
+      tailHub.rotation.z = Math.PI / 2;
+      addPart(tailHub, tailRotor);
+
+      const tailBladeGeo = new THREE.BoxGeometry(0.04, 1.35, 0.14);
+      for (let i = 0; i < 3; i++) {
+        const tBlade = new THREE.Mesh(
+          tailBladeGeo,
+          makeMat({ color: 0x1f2429, roughness: 0.4, metalness: 0.5 })
+        );
+        const angle = (i * Math.PI * 2) / 3;
+        tBlade.rotation.x = angle;
+        // 将桨叶沿径向偏移（围绕 hub）
+        const pivot = new THREE.Group();
+        pivot.rotation.x = angle;
+        tBlade.rotation.x = 0;
+        tBlade.position.y = 0.65;
+        pivot.add(tBlade);
+        tailRotor.add(pivot);
+        tBlade.castShadow = true;
+        tBlade.receiveShadow = true;
+        parts.push(tBlade);
+      }
+
+      // 6. 主旋翼桅杆与 4 片主桨叶
+      const mast = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.18, 0.65, 14),
+        makeMat({ color: darkMetal, roughness: 0.4, metalness: 0.75 })
+      );
+      mast.position.set(0, 2.92, 0.0);
+      addPart(mast);
+
+      const mainRotor = new THREE.Group();
+      mainRotor.position.set(0, 3.22, 0.0);
+      body.add(mainRotor);
+
+      const mainHub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.32, 0.2, 16),
+        makeMat({ color: darkMetal, roughness: 0.35, metalness: 0.8 })
+      );
+      addPart(mainHub, mainRotor);
+
+      const bladeGeo = new THREE.BoxGeometry(4.2, 0.05, 0.34);
+      const bladeTipColor = 0xfacc15;
+      for (let i = 0; i < 4; i++) {
+        const bladeHolder = new THREE.Group();
+        bladeHolder.rotation.y = (i * Math.PI) / 2;
+        mainRotor.add(bladeHolder);
+
+        const blade = new THREE.Mesh(
+          bladeGeo,
+          makeMat({ color: 0x20252a, roughness: 0.4, metalness: 0.45 })
+        );
+        blade.position.x = 2.15;
+        addPart(blade, bladeHolder);
+
+        // 桨叶尖端黄色警示块
+        const tip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.055, 0.345),
+          makeMat({ color: bladeTipColor, roughness: 0.4, metalness: 0.2 })
+        );
+        tip.position.x = 4.05;
+        addPart(tip, bladeHolder);
+      }
+
+      // 7. 起落架（两根滑橇 + 4 根支柱，滑橇底部恰好在 y = 0）
+      const skidRadius = 0.07;
+      const skidGeo = new THREE.CylinderGeometry(skidRadius, skidRadius, 4.1, 12);
+      const strutGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.85, 10);
+
+      for (const side of [-1, 1]) {
+        const xPos = side * 0.92;
+        const skid = new THREE.Mesh(
+          skidGeo,
+          makeMat({ color: darkMetal, roughness: 0.45, metalness: 0.7 })
+        );
+        skid.rotation.x = Math.PI / 2;
+        skid.position.set(xPos, skidRadius, 0.2);
+        addPart(skid);
+
+        // 滑橇前端上翘尖端
+        const skidTip = new THREE.Mesh(
+          new THREE.CylinderGeometry(skidRadius * 0.85, skidRadius, 0.45, 10),
+          makeMat({ color: darkMetal, roughness: 0.45, metalness: 0.7 })
+        );
+        skidTip.rotation.x = Math.PI * 0.26;
+        skidTip.position.set(xPos, 0.2, 2.34);
+        addPart(skidTip);
+
+        // 前后两根支柱连接机身底部与滑橇
+        for (const zOff of [-0.75, 1.05]) {
+          const strut = new THREE.Mesh(
+            strutGeo,
+            makeMat({ color: darkMetal, roughness: 0.45, metalness: 0.7 })
+          );
+          strut.position.set(xPos * 0.82, 0.42, zOff);
+          strut.rotation.z = side * 0.32;
+          addPart(strut);
+        }
+      }
+
+      return {
+        group,
+        body,
+        mainRotor,
+        tailRotor,
+        tailBoom,
+        parts
+      };
+    }
+
+    // ==================== 碎片生成与物理更新 ====================
+    function spawnDebrisFromMesh(mesh, originPos, speedMin = 8, speedMax = 20, emitTrail = false) {
+      // 使用 attach() 保留世界坐标与朝向，并将其纳入 dynamicRoot 统一管理
+      dynamicRoot.attach(mesh);
+
+      const dir = mesh.position.clone().sub(originPos);
+      if (dir.lengthSq() < 0.01) {
+        dir.set(Math.random() - 0.5, 0.5, Math.random() - 0.5);
+      }
+      dir.normalize();
+
+      const speed = speedMin + Math.random() * (speedMax - speedMin);
+      const velocity = new THREE.Vector3(
+        dir.x * speed + (Math.random() - 0.5) * 6,
+        Math.abs(dir.y) * speed * 0.6 + 5 + Math.random() * 10,
+        dir.z * speed + (Math.random() - 0.5) * 6
+      );
+
+      const angularVelocity = new THREE.Vector3(
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 14
+      );
+
+      debrisList.push({
+        mesh,
+        velocity,
+        angularVelocity,
+        charProgress: 0,
+        emitTrail,
+        trailTimer: 0,
+        trailDuration: 4 + Math.random() * 5,
+        age: 0,
+        settled: false
+      });
+    }
+
+    function updateDebris(dt) {
+      const charredColor = new THREE.Color(0x161616);
+
+      for (const d of debrisList) {
+        d.age += dt;
+
+        // 烧焦变黑效果
+        if (d.charProgress < 1 && d.mesh.material && d.mesh.material.color) {
+          d.charProgress = Math.min(1, d.charProgress + dt * 1.4);
+          d.mesh.material.color.lerp(charredColor, dt * 3.0);
+        }
+
+        // 部分碎片持续冒小火与浓烟
+        if (d.emitTrail && d.age < d.trailDuration) {
+          d.trailTimer += dt;
+          if (d.trailTimer >= 0.07) {
+            d.trailTimer = 0;
+            particleSystem.emitSmoke(d.mesh.position, 0.7);
+            if (Math.random() < 0.55) {
+              particleSystem.emitFire(d.mesh.position, 0.55);
+            }
+          }
+        }
+
+        if (d.settled) continue;
+
+        // 重力与旋转
+        d.velocity.y -= 18 * dt;
+        d.mesh.position.addScaledVector(d.velocity, dt);
+        d.mesh.rotation.x += d.angularVelocity.x * dt;
+        d.mesh.rotation.y += d.angularVelocity.y * dt;
+        d.mesh.rotation.z += d.angularVelocity.z * dt;
+
+        // 地面碰撞反弹与摩擦衰减
+        if (d.mesh.position.y <= 0.18) {
+          d.mesh.position.y = 0.18;
+          if (Math.abs(d.velocity.y) > 1.2) {
+            d.velocity.y *= -0.4;
+            d.velocity.x *= 0.68;
+            d.velocity.z *= 0.68;
+            d.angularVelocity.multiplyScalar(0.6);
+          } else {
+            d.velocity.y = 0;
+            d.velocity.x *= Math.max(0, 1 - 6 * dt);
+            d.velocity.z *= Math.max(0, 1 - 6 * dt);
+            d.angularVelocity.multiplyScalar(Math.max(0, 1 - 6 * dt));
+            if (d.velocity.lengthSq() < 0.05) {
+              d.settled = true;
+            }
+          }
+        }
+      }
+    }
+
+    // ==================== 爆炸效果 ====================
+    function explode(pos) {
+      crashPoint.copy(pos);
+      crashPoint.y = 0;
+
+      // 1. 大量火球粒子向外喷射
+      for (let i = 0; i < 150; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.random() * Math.PI * 0.75; // 主要向上和四周喷射
+        const speed = 5 + Math.random() * 19;
+        const vel = new THREE.Vector3(
+          Math.sin(phi) * Math.cos(theta) * speed,
+          Math.abs(Math.cos(phi)) * speed * 0.85 + 2.5,
+          Math.sin(phi) * Math.sin(theta) * speed
+        );
+        particleSystem.spawn({
+          position: pos.clone().add(new THREE.Vector3(0, 0.8, 0)),
+          velocity: vel,
+          life: 0.6 + Math.random() * 0.9,
+          startSize: 3.0 + Math.random() * 2.0,
+          endSize: 8.5 + Math.random() * 3.5,
+          startColor: Math.random() > 0.3 ? 0xffee66 : 0xffaa22,
+          endColor: Math.random() > 0.4 ? 0xff4500 : 0x991100,
+          startOpacity: 0.95,
+          gravity: 1.8,
+          drag: 1.4,
+          additive: true
+        });
+      }
+
+      // 初期高速火花
+      particleSystem.emitSparks(pos.clone().add(new THREE.Vector3(0, 1, 0)), 65);
+
+      // 快速膨胀后淡出的发光火球体
+      const flashSphereGeo = new THREE.SphereGeometry(1, 24, 18);
+      const flashSphereMat = new THREE.MeshBasicMaterial({
+        color: 0xff8822,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const flashSphere = new THREE.Mesh(flashSphereGeo, flashSphereMat);
+      flashSphere.position.copy(pos).setY(Math.max(0.8, pos.y));
+      dynamicRoot.add(flashSphere);
+      fxList.push({
+        type: 'flashSphere',
+        mesh: flashSphere,
+        age: 0,
+        duration: 0.55
+      });
+
+      // 2. 强力爆炸闪光 PointLight（r160 使用物理单位 decay=2，设高初始强度以确保昼间可见）
+      const flashLight = new THREE.PointLight(0xff7722, 6500, 120, 2);
+      flashLight.position.copy(pos).setY(2.8);
+      dynamicRoot.add(flashLight);
+      fxList.push({
+        type: 'flashLight',
+        light: flashLight,
+        initialIntensity: 6500,
+        age: 0,
+        duration: 1.5
+      });
+
+      // 3. 地面扩散冲击波圆环
+      const ringGeo = new THREE.RingGeometry(0.75, 1.0, 48);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xffd299,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const shockwave = new THREE.Mesh(ringGeo, ringMat);
+      shockwave.rotation.x = -Math.PI / 2;
+      shockwave.position.set(pos.x, 0.06, pos.z);
+      dynamicRoot.add(shockwave);
+      fxList.push({
+        type: 'shockwave',
+        mesh: shockwave,
+        age: 0,
+        duration: 0.85
+      });
+
+      // 4. 地面黑色焦痕/弹坑贴片
+      const scorchGeo = new THREE.CircleGeometry(7.2, 36);
+      const scorchMat = new THREE.MeshBasicMaterial({
+        map: scorchTexture,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false
+      });
+      const scorchMesh = new THREE.Mesh(scorchGeo, scorchMat);
+      scorchMesh.rotation.x = -Math.PI / 2;
+      scorchMesh.position.set(pos.x, 0.02, pos.z);
+      dynamicRoot.add(scorchMesh);
+
+      // 5. 拆散直升机全部部件作为碎片飞溅
+      if (heli) {
+        const origin = pos.clone();
+        heli.parts.forEach((mesh, idx) => {
+          // 已经甩飞的尾桨不再重复处理
+          if (mesh.parent === dynamicRoot) return;
+          const emitTrail = idx % 3 === 0;
+          spawnDebrisFromMesh(mesh, origin, 8, 20, emitTrail);
+        });
+        // 移除残余空组
+        dynamicRoot.remove(heli.group);
+      }
+
+      // 6. 触发强力镜头震动
+      cameraShake = 1.6;
+    }
+
+    function updateEffects(dt) {
+      for (let i = fxList.length - 1; i >= 0; i--) {
+        const fx = fxList[i];
+        fx.age += dt;
+        const t = Math.min(1, fx.age / fx.duration);
+
+        if (fx.type === 'flashSphere') {
+          const s = THREE.MathUtils.lerp(1, 13, 1 - Math.pow(1 - t, 2));
+          fx.mesh.scale.setScalar(s);
+          fx.mesh.material.opacity = 0.95 * (1 - t);
+          if (t >= 1) {
+            dynamicRoot.remove(fx.mesh);
+            fx.mesh.geometry.dispose();
+            fx.mesh.material.dispose();
+            fxList.splice(i, 1);
+          }
+        } else if (fx.type === 'flashLight') {
+          fx.light.intensity = fx.initialIntensity * Math.pow(1 - t, 2.2);
+          if (t >= 1) {
+            dynamicRoot.remove(fx.light);
+            fxList.splice(i, 1);
+          }
+        } else if (fx.type === 'shockwave') {
+          const s = THREE.MathUtils.lerp(1, 30, 1 - Math.pow(1 - t, 2));
+          fx.mesh.scale.setScalar(s);
+          fx.mesh.material.opacity = 0.85 * (1 - t);
+          if (t >= 1) {
+            dynamicRoot.remove(fx.mesh);
+            fx.mesh.geometry.dispose();
+            fx.mesh.material.dispose();
+            fxList.splice(i, 1);
+          }
+        }
+      }
+    }
+
+    // ==================== 状态机与直升机动画 ====================
+    function setStageUI(state) {
+      const info = STAGE_LABELS[state] || STAGE_LABELS.idle;
+      stageTextEl.textContent = info.text;
+      stageTextEl.className = 'stage-badge' + (info.cls ? ' ' + info.cls : '');
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function updateHelicopter(dt) {
+      stateTime += dt;
+
+      if (simState === 'idle') {
+        // 0-3 秒：原地启动旋翼，转速从 0 加速到 30 rad/s
+        const p = Math.min(1, stateTime / 3.0);
+        rotorSpeed = 30 * (p * p * (2 - p));
+        tailRotorSpeed = rotorSpeed * 1.5;
+
+        // 旋翼加速时的轻微机身震颤
+        heli.body.position.y = Math.sin(stateTime * 28) * 0.008 * p;
+
+        if (stateTime >= 3.0) {
+          simState = 'takeoff';
+          stateTime = 0;
+          setStageUI(simState);
+        }
+      } else if (simState === 'takeoff') {
+        // 5 秒：平滑垂直爬升到 25 单位高度
+        const dur = 5.0;
+        const p = smoothstep(0, dur, stateTime);
+        rotorSpeed = 32;
+        tailRotorSpeed = rotorSpeed * 1.5;
+
+        heli.group.position.y = p * 25 + Math.sin(stateTime * 3.5) * 0.15 * p;
+        // 起飞微俯角与轻柔摆动
+        heli.body.rotation.x = -0.06 * Math.sin(p * Math.PI);
+        heli.body.rotation.z = Math.sin(stateTime * 1.8) * 0.02;
+
+        if (stateTime >= dur) {
+          simState = 'hover';
+          stateTime = 0;
+          setStageUI(simState);
+        }
+      } else if (simState === 'hover') {
+        // 3 秒：空中悬停，正弦波动并缓慢偏航
+        const dur = 3.0;
+        rotorSpeed = 32;
+        tailRotorSpeed = rotorSpeed * 1.5;
+
+        heli.group.position.y = 25 + Math.sin(stateTime * 2.2) * 0.35;
+        heli.group.position.x = Math.sin(stateTime * 1.1) * 0.4;
+        heli.group.rotation.y += 0.22 * dt;
+        heli.body.rotation.x = Math.sin(stateTime * 1.5) * 0.03;
+        heli.body.rotation.z = Math.cos(stateTime * 1.3) * 0.03;
+
+        if (stateTime >= dur) {
+          simState = 'malfunction';
+          stateTime = 0;
+          setStageUI(simState);
+
+          // 故障瞬间：尾梁末端爆发火花并将尾桨甩飞
+          const boomWorld = new THREE.Vector3(0, 1.8, -4.5);
+          heli.body.localToWorld(boomWorld);
+          particleSystem.emitSparks(boomWorld, 36);
+          particleSystem.emitFire(boomWorld, 1.5);
+
+          if (!tailRotorDetached) {
+            tailRotorDetached = true;
+            // 把尾桨作为独立碎片抛飞
+            const tailWorld = new THREE.Vector3();
+            heli.tailRotor.getWorldPosition(tailWorld);
+            spawnDebrisFromMesh(heli.tailRotor, boomWorld, 6, 12, false);
+          }
+        }
+      } else if (simState === 'malfunction') {
+        // 3 秒：尾桨失效，冒浓烟起火，机身剧烈抖动并开始偏航打转
+        const dur = 3.0;
+        const p = Math.min(1, stateTime / dur);
+        rotorSpeed = THREE.MathUtils.lerp(32, 24, p);
+        tailRotorSpeed = 0;
+
+        // 失去反扭矩，偏航角速度持续增大
+        yawSpeed = THREE.MathUtils.lerp(0.3, 3.8, p * p);
+        heli.group.rotation.y += yawSpeed * dt;
+
+        // 高度略微下降与失衡晃动
+        heli.group.position.y = 25 - p * p * 2.2 + Math.sin(stateTime * 18) * 0.14;
+        heli.body.rotation.x = (Math.random() - 0.5) * 0.08 + p * 0.12;
+        heli.body.rotation.z = (Math.random() - 0.5) * 0.1 + Math.sin(stateTime * 9) * 0.08;
+
+        // 发动机/尾梁连接处持续喷火冒烟
+        const smokePos = new THREE.Vector3(0, 2.2, -1.8);
+        heli.body.localToWorld(smokePos);
+        smokeEmitTimer += dt;
+        fireEmitTimer += dt;
+        if (smokeEmitTimer >= 0.04) {
+          smokeEmitTimer = 0;
+          particleSystem.emitSmoke(smokePos, 1.3);
+        }
+        if (fireEmitTimer >= 0.05) {
+          fireEmitTimer = 0;
+          particleSystem.emitFire(smokePos, 0.9);
+          if (Math.random() < 0.25) particleSystem.emitSparks(smokePos, 4);
+        }
+
+        if (stateTime >= dur) {
+          simState = 'falling';
+          stateTime = 0;
+          vy = -2.0;
+          vx = (Math.random() - 0.5) * 3.5 + 1.8;
+          vz = (Math.random() - 0.5) * 3.5 + 1.2;
+          setStageUI(simState);
+        }
+      } else if (simState === 'falling') {
+        // 失控坠落：高速偏航打转 + 重力下坠 + 倾斜 + 浓烟烈火
+        yawSpeed = Math.min(6.8, yawSpeed + 1.8 * dt);
+        rotorSpeed = Math.max(8, rotorSpeed - 4.5 * dt);
+
+        // 重力（扣除残余旋翼升力）
+        vy -= 9.8 * 0.8 * dt;
+        heli.group.position.y += vy * dt;
+        heli.group.position.x += vx * dt;
+        heli.group.position.z += vz * dt;
+
+        // 机身快速自旋与倾斜
+        heli.group.rotation.y += yawSpeed * dt;
+        tiltX = Math.min(0.55, tiltX + 0.28 * dt);
+        tiltZ = Math.min(0.52, tiltZ + 0.25 * dt);
+        heli.body.rotation.x = tiltX + Math.sin(stateTime * 15) * 0.06;
+        heli.body.rotation.z = tiltZ + Math.cos(stateTime * 13) * 0.06;
+
+        // 持续浓烟与火焰拖尾
+        const fireOrigin = new THREE.Vector3(0, 2.2, -1.4);
+        heli.body.localToWorld(fireOrigin);
+        smokeEmitTimer += dt;
+        fireEmitTimer += dt;
+        if (smokeEmitTimer >= 0.028) {
+          smokeEmitTimer = 0;
+          particleSystem.emitSmoke(fireOrigin, 1.8);
+        }
+        if (fireEmitTimer >= 0.032) {
+          fireEmitTimer = 0;
+          particleSystem.emitFire(fireOrigin, 1.25);
+        }
+
+        // 触地爆炸
+        if (heli.group.position.y <= 0.3) {
+          heli.group.position.y = 0.3;
+          simState = 'aftermath';
+          stateTime = 0;
+          aftermathTime = 0;
+          setStageUI(simState);
+          explode(heli.group.position.clone());
+        }
+      } else if (simState === 'aftermath') {
+        aftermathTime += dt;
+
+        // 1.5 秒后高亮“重新播放”按钮提示用户可重播
+        if (aftermathTime >= 1.5) {
+          btnReplay.classList.add('replay-highlight');
+        }
+
+        // 前 10 秒喷出大股浓烟柱，之后逐渐减弱为持续残骸燃烧
+        const plumeFactor = Math.max(0.35, 1 - aftermathTime / 12);
+        smokeEmitTimer += dt;
+        fireEmitTimer += dt;
+
+        if (smokeEmitTimer >= 0.055) {
+          smokeEmitTimer = 0;
+          const p = crashPoint.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.5, 0.5, (Math.random() - 0.5) * 1.5));
+          particleSystem.emitSmoke(p, 2.2 * plumeFactor);
+        }
+        if (fireEmitTimer >= 0.045) {
+          fireEmitTimer = 0;
+          const p = crashPoint.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.2, 0.45, (Math.random() - 0.5) * 2.2));
+          particleSystem.emitFire(p, 1.8 * Math.max(0.75, plumeFactor));
+        }
+      }
+
+      // 旋翼旋转（坠毁后不再更新直升机旋翼）
+      if (heli && simState !== 'aftermath') {
+        heli.mainRotor.rotation.y += rotorSpeed * dt;
+        if (!tailRotorDetached) {
+          heli.tailRotor.rotation.x += tailRotorSpeed * dt;
+        }
+      }
+
+      // 更新左上角高度与旋翼转速遥测显示
+      const alt = simState === 'aftermath' ? 0 : Math.max(0, heli.group.position.y);
+      const rpmPct = simState === 'aftermath' ? 0 : Math.round((rotorSpeed / 32) * 100);
+      altTextEl.textContent = `高度: ${alt.toFixed(1)} m`;
+      rpmTextEl.textContent = `旋翼: ${rpmPct}%`;
+    }
+
+    // ==================== 相机跟随与震动 ====================
+    function updateCamera(dt) {
+      // 在 controls.update 之前移除上一帧的震动偏移，防止 OrbitControls 累积偏移
+      camera.position.sub(prevShakeOffset);
+      controls.target.sub(prevShakeOffset);
+      prevShakeOffset.set(0, 0, 0);
+
+      // 计算平滑跟随的目标点
+      const desiredTarget = simState === 'aftermath'
+        ? crashPoint.clone().add(new THREE.Vector3(0, 1.5, 0))
+        : heli.group.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+
+      followTarget.copy(desiredTarget);
+
+      if (!isUserDragging) {
+        const lerpAlpha = 1 - Math.pow(0.95, dt * 60); // 约 0.05/帧（60fps 等效）
+        controls.target.lerp(followTarget, lerpAlpha);
+      }
+
+      controls.update();
+
+      // 在 controls.update 之后施加爆炸镜头震动
+      if (cameraShake > 0.005) {
+        prevShakeOffset.set(
+          (Math.random() - 0.5) * 2 * cameraShake,
+          (Math.random() - 0.5) * 2 * cameraShake,
+          (Math.random() - 0.5) * 2 * cameraShake
+        );
+        camera.position.add(prevShakeOffset);
+        controls.target.add(prevShakeOffset);
+        cameraShake *= Math.exp(-3.6 * dt);
+      } else {
+        cameraShake = 0;
+      }
+    }
+
+    // ==================== 重置与清理 ====================
+    function disposeObjectTree(obj) {
+      obj.traverse((child) => {
+        if (child.geometry) {
+          child.geometry.dispose();
+        }
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const m of mats) {
+            m.dispose();
+          }
+        }
+      });
+    }
+
+    function reset() {
+      // 清空粒子、碎片和特效列表
+      particleSystem.clear();
+      debrisList.length = 0;
+      fxList.length = 0;
+
+      // 释放 dynamicRoot 内所有动态网格的几何体与材质（保留共享贴图）
+      while (dynamicRoot.children.length > 0) {
+        const child = dynamicRoot.children[0];
+        dynamicRoot.remove(child);
+        disposeObjectTree(child);
+      }
+
+      // 重建直升机
+      heli = createHelicopter();
+      dynamicRoot.add(heli.group);
+
+      // 重置状态机与物理变量
+      simState = 'idle';
+      stateTime = 0;
+      rotorSpeed = 0;
+      tailRotorSpeed = 0;
+      yawSpeed = 0;
+      vy = 0;
+      vx = 0;
+      vz = 0;
+      tiltX = 0;
+      tiltZ = 0;
+      tailRotorDetached = false;
+      crashPoint.set(0, 0, 0);
+      smokeEmitTimer = 0;
+      fireEmitTimer = 0;
+      aftermathTime = 0;
+
+      // 重置相机震动与目标位置
+      camera.position.sub(prevShakeOffset);
+      controls.target.sub(prevShakeOffset);
+      prevShakeOffset.set(0, 0, 0);
+      cameraShake = 0;
+      controls.target.set(0, 1.5, 0);
+      camera.position.set(18, 9.5, 24);
+      controls.update();
+
+      btnReplay.classList.remove('replay-highlight');
+      setStageUI(simState);
+    }
+
+    // ==================== 交互按钮绑定 ====================
+    btnReplay.addEventListener('click', () => {
+      reset();
+    });
+
+    btnPause.addEventListener('click', () => {
+      isPaused = !isPaused;
+      btnPause.textContent = isPaused ? '继续' : '暂停';
+      btnPause.classList.toggle('active', isPaused);
+    });
+
+    btnSlowMo.addEventListener('click', () => {
+      isSlowMo = !isSlowMo;
+      btnSlowMo.textContent = isSlowMo ? '慢动作: 开' : '慢动作: 关';
+      btnSlowMo.classList.toggle('active', isSlowMo);
+    });
+
+    // ==================== 主渲染循环 ====================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+      const dt = isPaused ? 0 : rawDt * (isSlowMo ? 0.3 : 1.0);
+
+      if (dt > 0) {
+        updateHelicopter(dt);
+        particleSystem.update(dt);
+        updateDebris(dt);
+        updateEffects(dt);
+      }
+
+      updateCamera(isPaused ? rawDt : dt);
+      renderer.render(scene, camera);
+    }
+
+    // 启动初始化与模拟
+    initScene();
+    reset();
+    animate();
+  </script>
+</body>
+</html>
